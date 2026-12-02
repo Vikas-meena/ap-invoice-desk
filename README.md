@@ -15,7 +15,7 @@ The design and build plan is a separate document, `Invoice_Processing_Architectu
 | 1 | Schema, synthetic data, sample PDFs, nine-stage pipeline, REST API | done |
 | 2 | Rule engine (stages 4 to 9), model client (Gemini by default, Groq optional), Tesseract OCR fallback, confidence scoring | done; all ten samples give the expected decision with the real model (`gemini-3.5-flash-lite`, 2 Dec 2026) and with the local readers |
 | 3 | Live stage stream (SSE), human review, dashboard counters, audit and reset endpoints, four React screens | built; checked in a real browser |
-| 4 | Docker image, Render deployment | Dockerfile and `render.yaml` written and the build steps rehearsed by hand; not yet deployed |
+| 4 | Docker image, Render deployment | live at https://ap-invoice-desk.onrender.com; the image is built and tested by GitHub Actions on every push |
 
 Free-tier note: `gemini-3.8-flash` allows 20 requests a day on the free tier, which one rehearsal uses up, so the
 default is `gemini-3.5-flash-lite`. When a quota runs out the app says so on the run and reads locally instead.
@@ -86,9 +86,12 @@ Things to know about the free tier: the service sleeps after 15 idle minutes and
 its disk is wiped on every restart, so the app starts from the seeded state each time; it has 0.1 CPU, so a
 scanned invoice is slower than on a laptop (set `OCR_CROSSCHECK=off` if it is too slow).
 
-Docker is not installed on the laptop this was built on, so the image has not been built locally. Each Dockerfile
-step was rehearsed by hand (clean `npm ci` and build, runtime-only `pip install`, same layout, same start command)
-and that server ran correctly using about 160 MB of memory. The first real image build is Render's.
+Measured on the live service on 2 Dec 2026: a text invoice takes about 3 s. A scanned invoice took 31 s with the
+Tesseract cross-check running beside the model, so `render.yaml` sets `OCR_CROSSCHECK=off`; scans now take about 4 s
+with the same decisions. Tesseract stays in the image as the fallback reader.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the tests, builds this image and processes a text invoice and a
+scanned invoice inside the container on every push. The click order for the demo is in `docs/DEMO_RUNBOOK.md`.
 
 ## Model and OCR
 
