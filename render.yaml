@@ -1,0 +1,21 @@
+# Render Blueprint: one free web service built from the Dockerfile.
+# Secrets are typed into the Render dashboard on first deploy; they are never stored in this repository.
+services:
+  - type: web
+    name: ap-invoice-desk
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: GEMINI_API_KEY
+        sync: false            # asked for in the dashboard
+      - key: GEMINI_MODEL_ID
+        value: gemini-3.5-flash-lite
+      - key: ADMIN_TOKEN
+        sync: false            # asked for in the dashboard; needed for "Reset demo data"
+      - key: EXTRACTION_MODE
+        value: auto
+      - key: OCR_CROSSCHECK
+        value: "on"            # set to "off" if scanned runs are too slow on the free CPU

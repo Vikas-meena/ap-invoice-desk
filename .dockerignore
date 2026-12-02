@@ -1,0 +1,12 @@
+# Keep secrets and local state out of every image, whoever builds it.
+**/.env
+.git
+.venv
+.tools
+.data
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+backend/app/static
+backend/tests
+docs

@@ -1,0 +1,4 @@
+# Local development: tests and the sample-invoice generator.
+-r requirements.txt
+pytest>=8.2
+reportlab>=4.2

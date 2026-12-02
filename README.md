@@ -1,0 +1,103 @@
+# AP Invoice Desk
+
+Takes a vendor invoice PDF and returns a reasoned decision: **APPROVE**, **HOLD** (a person reviews it) or
+**REJECT** (returned to the vendor with a drafted email). Every one of the nine stages leaves a visible result.
+
+**AI reads the invoice; fixed rules make the decision.** A model only turns the PDF into fields. Vendor checks,
+duplicate detection, PO matching, tolerance and the outcome are deterministic Python rules.
+
+The design and build plan is a separate document, `Invoice_Processing_Architecture_and_Build_Plan.pdf`, kept outside this repository.
+
+## Status
+
+| Phase | What | State |
+|---|---|---|
+| 1 | Schema, synthetic data, sample PDFs, nine-stage pipeline, REST API | done |
+| 2 | Rule engine (stages 4 to 9), model client (Gemini by default, Groq optional), Tesseract OCR fallback, confidence scoring | done; all ten samples give the expected decision with the real model (`gemini-3.5-flash-lite`, 2 Dec 2026) and with the local readers |
+| 3 | Live stage stream (SSE), human review, dashboard counters, audit and reset endpoints, four React screens | built; checked in a real browser |
+| 4 | Docker image, Render deployment | Dockerfile and `render.yaml` written and the build steps rehearsed by hand; not yet deployed |
+
+Free-tier note: `gemini-3.8-flash` allows 20 requests a day on the free tier, which one rehearsal uses up, so the
+default is `gemini-3.5-flash-lite`. When a quota runs out the app says so on the run and reads locally instead.
+
+Without a model key every invoice is read locally: a label parser for PDFs with a text layer, Tesseract for scans.
+All ten samples give their expected decision that way. With `GEMINI_API_KEY` set, the model reads first and the
+local readers become the cross-check and the fallback.
+
+## Run it
+
+```bash
+make install        # once: Python and front-end packages
+make test           # 136 tests, no network needed (the model is simulated)
+make demo           # all ten sample invoices in the terminal, stage by stage
+make ui             # build the screens (once, and again after front-end changes)
+make dev            # the app on http://localhost:8000, API docs at /docs
+```
+
+## The screens
+
+| Screen | Address | What it is for |
+|---|---|---|
+| Process an invoice | `/` | Upload a PDF or pick a sample; the nine checks report live, then the decision is stamped |
+| All invoices | `/invoices` | Counts and value by outcome, filters, search, approve or reject held invoices |
+| One invoice | `/invoices/3` | The page image beside what was read, why it was decided, PO balance, email draft, audit trail |
+| POs, vendors and rules | `/reference` | PO balances, the vendor master, the thresholds in force, audit-chain check, demo reset |
+
+A held invoice is approved or rejected in the review dialog. It needs a name and a note, a suggested PO must be
+confirmed, and approving over the PO balance needs an explicit tick. The server re-checks all of this inside one
+transaction. Reset needs the admin token (`demo` under `make dev`; set `ADMIN_TOKEN` on a server).
+
+For front-end work, run `make dev` and `make dev-ui` together and open http://localhost:5173.
+
+Try the API:
+
+```bash
+curl -s -X POST localhost:8000/api/runs -H 'content-type: application/json' -d '{"sample_id":"S-06"}'
+curl -s localhost:8000/api/runs/3 | python3 -m json.tool | head -60
+```
+
+## Layout
+
+```
+backend/app/
+  extraction/   the AI boundary: PDF reader, schema gate, fallback parser, confidence scoring
+  rules/        deterministic checks; no network, file or model access (a test enforces this)
+  pipeline/     the nine stages and the orchestrator that sequences them
+  repo/         SQL, the PO balance view, the hash-chained audit log
+  seed/         synthetic vendors, POs, invoices and the PDF generator
+  api/          REST endpoints and the event stream
+  review.py     human approve or reject of a held invoice
+frontend/src/   React screens (Vite, TypeScript, Tailwind); built into backend/app/static
+backend/samples/  generated invoice PDFs (ten samples, two seeded history invoices)
+backend/tests/    unit tests, the scenario matrix, API tests
+```
+
+## Deploy (Render, free tier)
+
+One container: the Dockerfile builds the React screens, then the Python runtime with Tesseract. `render.yaml`
+describes the service, so the only things typed by hand are two secrets.
+
+1. Push this repository to GitHub.
+2. In the Render dashboard: **New**, then **Blueprint**, and pick the repository.
+3. Enter `GEMINI_API_KEY` and an `ADMIN_TOKEN` of your choice when Render asks for them.
+4. Apply. The app is served at `https://<service-name>.onrender.com`; later pushes redeploy by themselves.
+
+Things to know about the free tier: the service sleeps after 15 idle minutes and takes about a minute to wake;
+its disk is wiped on every restart, so the app starts from the seeded state each time; it has 0.1 CPU, so a
+scanned invoice is slower than on a laptop (set `OCR_CROSSCHECK=off` if it is too slow).
+
+Docker is not installed on the laptop this was built on, so the image has not been built locally. Each Dockerfile
+step was rehearsed by hand (clean `npm ci` and build, runtime-only `pip install`, same layout, same start command)
+and that server ran correctly using about 160 MB of memory. The first real image build is Render's.
+
+## Model and OCR
+
+- **Model:** copy `.env.example` to `backend/.env` and set `GEMINI_API_KEY`, then run `make check-model`. It makes
+  one small call and, if the model name is wrong, lists the names the key can use. `GET /api/health` shows which
+  reader is in use. Groq (open-source Qwen) is a second provider: set `GROQ_API_KEY` and `LLM_PROVIDER=groq`.
+  Both use the same OpenAI-style request, so the provider is a setting, not code.
+- **Tesseract:** found on `PATH` if installed (`sudo apt install tesseract-ocr`). On this laptop it runs from
+  `.tools/tesseract`, unpacked from the Ubuntu packages without root; that folder is git-ignored. The Docker
+  image installs the package normally.
+
+All companies, PANs and GSTINs are synthetic.
