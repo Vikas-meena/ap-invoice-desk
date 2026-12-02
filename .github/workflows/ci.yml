@@ -1,0 +1,50 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+      - run: pip install -r backend/requirements-dev.txt
+      - run: python -m pytest
+        working-directory: backend
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image Render will build
+        run: docker build -t ap-invoice-desk .
+      - name: Start the container without a model key (local readers only)
+        run: |
+          docker run -d --name desk -p 10000:10000 -e ADMIN_TOKEN=demo ap-invoice-desk
+          for i in $(seq 1 40); do curl -sf localhost:10000/api/health > /dev/null && break; sleep 2; done
+          curl -sf localhost:10000/api/health
+      - name: Run a text invoice and a scanned invoice inside the container
+        run: |
+          run() {
+            id=$(curl -sf -X POST localhost:10000/api/runs -H 'content-type: application/json' -d "{\"sample_id\":\"$1\"}" | python3 -c "import json,sys; print(json.load(sys.stdin)['run_id'])")
+            curl -sf -N -m 120 localhost:10000/api/runs/$id/events | grep -c '^event: stage.completed'
+            curl -sf localhost:10000/api/runs/$id | python3 -c "
+          import json, sys
+          r = json.load(sys.stdin)['run']
+          print(r['run_code'], r['system_decision'], r['extraction_source'], r['duration_ms'], 'ms')
+          assert (r['system_decision'], r['extraction_source']) == ('$2', '$3'), r"
+          }
+          run S-01 APPROVE NATIVE_REGEX
+          run S-03 HOLD OCR_REGEX
+          curl -sf localhost:10000/ | grep -q '<div id="root">'
+          curl -sf -o /dev/null localhost:10000/invoices/3
+      - name: Memory and logs
+        if: always()
+        run: |
+          docker stats --no-stream --format 'memory: {{.MemUsage}}' desk
+          docker logs desk 2>&1 | tail -20
