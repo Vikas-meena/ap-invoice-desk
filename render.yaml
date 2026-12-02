@@ -18,4 +18,5 @@ services:
       - key: EXTRACTION_MODE
         value: auto
       - key: OCR_CROSSCHECK
-        value: "on"            # set to "off" if scanned runs are too slow on the free CPU
+        value: "off"           # measured 2 Dec 2026: with it on, a scanned run took 31 s on the free 0.1 CPU.
+                               # Tesseract stays installed as the fallback reader when the model is unavailable.
