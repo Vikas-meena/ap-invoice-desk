@@ -28,7 +28,7 @@ local readers become the cross-check and the fallback.
 
 ```bash
 make install        # once: Python and front-end packages
-make test           # 136 tests, no network needed (the model is simulated)
+make test           # 142 tests, no network needed (the model is simulated)
 make demo           # all ten sample invoices in the terminal, stage by stage
 make ui             # build the screens (once, and again after front-end changes)
 make dev            # the app on http://localhost:8000, API docs at /docs
@@ -41,7 +41,7 @@ make dev            # the app on http://localhost:8000, API docs at /docs
 | Process an invoice | `/` | Upload a PDF or pick a sample; the nine checks report live, then the decision is stamped |
 | All invoices | `/invoices` | Counts and value by outcome, filters, search, approve or reject held invoices |
 | One invoice | `/invoices/3` | The page image beside what was read, why it was decided, PO balance, email draft, audit trail |
-| POs, vendors and rules | `/reference` | PO balances, the vendor master, the thresholds in force, audit-chain check, demo reset |
+| POs, vendors and rules | `/reference` | PO balances, the vendor master (add a vendor, block or unblock one), the thresholds in force, audit-chain check, demo reset |
 
 A held invoice is approved or rejected in the review dialog. It needs a name and a note, a suggested PO must be
 confirmed, and approving over the PO balance needs an explicit tick. The server re-checks all of this inside one
@@ -71,6 +71,37 @@ frontend/src/   React screens (Vite, TypeScript, Tailwind); built into backend/a
 backend/samples/  generated invoice PDFs (ten samples, two seeded history invoices)
 backend/tests/    unit tests, the scenario matrix, API tests
 ```
+
+## Vendor master
+
+**Add vendor** on `/reference` puts a new vendor on the approved list. The GSTIN must pass format, state and
+checksum checks, and the state code is taken from it. A GSTIN can belong to one vendor only. A name almost
+identical to an existing vendor needs an explicit "different registration" tick. Each change needs a person's
+name and the admin token, and it is written to the hash-chained audit trail. Blocking a vendor holds its
+next invoices at stage 5. The API is `POST /api/vendors` and `POST /api/vendors/{id}/status`, both with the
+`X-Admin-Token` header.
+
+## Deploy (Vercel)
+
+`vercel.json`, `pyproject.toml` (repository root) and `index.py` make the whole app one Vercel Python function. The
+build command builds the React screens; FastAPI serves them and the API.
+
+1. Push to GitHub, then in Vercel: **Add New, Project**, import the repository. Leave the root directory as the
+   repository root; the settings come from `vercel.json`.
+2. Add environment variables: `GEMINI_API_KEY` (the model key) and `ADMIN_TOKEN` (needed for adding vendors and
+   for demo reset). Optional: `GEMINI_MODEL_ID`.
+3. Deploy. `GET /api/health` shows which reader is in use.
+
+What changes on Vercel (the app detects the `VERCEL` variable and switches by itself):
+
+- **No background worker.** A function can be paused between requests, so each invoice is processed inside the
+  request that uploads it (`PIPELINE_MODE=inline`). The screen then replays the nine stages from the database.
+- **Storage is temporary.** The SQLite database is in the function's `/tmp`. It is seeded on a cold start and lost
+  when the instance is recycled, much like the Render free tier. Under concurrent traffic Vercel can start a
+  second instance with its own copy. For a lasting deployment, move the database to a hosted one (Turso, Neon).
+- **Uploads up to 4 MB**, because Vercel refuses request bodies over 4.5 MB.
+- **No Tesseract.** Scans are read by the Gemini vision model. If the model is unavailable, a scan is held for
+  a person instead of being read by local OCR. Text PDFs still have the local parser as a fallback.
 
 ## Deploy (Render, free tier)
 

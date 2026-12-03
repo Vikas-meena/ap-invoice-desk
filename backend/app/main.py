@@ -29,14 +29,20 @@ async def lifespan(app: FastAPI):
     seeded = seed_if_empty(conn)                 # vendors, POs and two historical invoices
     interrupted = run_repo.unfinished(conn)      # accepted before a restart, never decided
     conn.close()
-    orchestrator.start()                         # the single pipeline worker
-    for run_id in interrupted:
-        orchestrator.submit(run_id)
+    if orchestrator.inline():                    # serverless: no worker thread; finish leftovers now
+        for run_id in interrupted:
+            orchestrator.run_now(run_id)
+    else:
+        orchestrator.start()                     # the single pipeline worker
+        for run_id in interrupted:
+            orchestrator.submit(run_id)
     llm = settings.llm()
-    log.info("startup complete: seeded=%s mode=%s model=%s", seeded, settings.EXTRACTION_MODE,
+    log.info("startup complete: seeded=%s pipeline=%s mode=%s model=%s", seeded, settings.PIPELINE_MODE,
+             settings.EXTRACTION_MODE,
              f"{llm.provider}:{llm.model_id}" if llm else "none (local readers only)")
     yield
-    orchestrator.stop()
+    if not orchestrator.inline():
+        orchestrator.stop()
 
 
 app = FastAPI(title="AP Invoice Desk", version="0.1.0", lifespan=lifespan)

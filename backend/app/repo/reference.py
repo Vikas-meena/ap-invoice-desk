@@ -28,6 +28,26 @@ def vendor(conn, vendor_id: int) -> dict | None:
     return dict(r) if r else None
 
 
+def next_vendor_code(conn) -> str:
+    """V001, V002, ... Call inside the write transaction that inserts the vendor."""
+    nums = [int(r[0][1:]) for r in conn.execute("SELECT vendor_code FROM vendors") if r[0][1:].isdigit()]
+    return f"V{(max(nums, default=0) + 1):03d}"
+
+
+def insert_vendor(conn, *, code, legal_name, name_norm, gstin, state_code, contact_email, terms) -> int:
+    cur = conn.execute(
+        "INSERT INTO vendors (vendor_code, legal_name, name_norm, gstin, state_code, contact_email, payment_terms_days)"
+        " VALUES (?,?,?,?,?,?,?)", (code, legal_name, name_norm, gstin, state_code, contact_email, terms))
+    return cur.lastrowid
+
+
+def held_runs_for_gstin(conn, gstin: str) -> list[dict]:
+    """Held invoices that carry this GSTIN: candidates to look at again once the vendor is on the list."""
+    return [dict(r) for r in conn.execute(
+        "SELECT id, run_code, invoice_number, grand_total_paise FROM invoice_runs"
+        " WHERE final_status = 'HELD' AND vendor_gstin_raw = ? ORDER BY id", (gstin,))]
+
+
 def purchase_orders(conn) -> list[dict]:
     return [_po(r) for r in conn.execute(PO_SELECT + " ORDER BY po.po_number")]
 

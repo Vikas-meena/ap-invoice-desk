@@ -1,6 +1,7 @@
 """Settings and every rule threshold. Nothing else in the code base hard-codes a limit."""
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -8,6 +9,9 @@ from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+# Vercel sets VERCEL=1 in every function. There the defaults change: no long-lived worker thread, a smaller
+# upload (Vercel refuses request bodies over 4.5 MB) and no Tesseract cross-check. Env vars still override.
+ON_VERCEL = bool(os.environ.get("VERCEL"))
 
 
 @dataclass(frozen=True)
@@ -35,14 +39,14 @@ class Settings(BaseSettings):
     GROQ_MODEL_ID: str = "qwen/qwen3.8-27b"
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     EXTRACTION_MODE: str = "auto"          # auto | model (no local fallback) | fallback (no model)
-    OCR_CROSSCHECK: str = "on"             # on | off
+    OCR_CROSSCHECK: str = "off" if ON_VERCEL else "on"   # on | off
     MODEL_TIMEOUT_SECONDS: float = 25.0
     MODEL_MAX_TOKENS: int = 4096           # Gemini counts its thinking inside this limit
     MODEL_REASONING_EFFORT: str = "low"    # Gemini only; empty string leaves the provider default
     TESSERACT_CMD: str | None = None       # default: found on PATH, else the project-local copy in .tools/
     TESSDATA_DIR: str | None = None
     MAX_PAGES: int = 3
-    MAX_UPLOAD_BYTES: int = 10 * 1024 * 1024
+    MAX_UPLOAD_BYTES: int = (4 if ON_VERCEL else 10) * 1024 * 1024
 
     # buyer (used in the prompt and in the GST regime check)
     BUYER_NAME: str = "Kaveri Retail Technologies Pvt Ltd"
@@ -66,6 +70,7 @@ class Settings(BaseSettings):
     PO_DATE_WINDOW_DAYS: int = 180
 
     # operations
+    PIPELINE_MODE: str = "inline" if ON_VERCEL else "worker"   # worker: background thread | inline: inside the request
     ADMIN_TOKEN: str | None = None
     TODAY: date | None = None              # override "today" in tests and replays
 

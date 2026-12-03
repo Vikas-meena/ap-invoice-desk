@@ -1,0 +1,10 @@
+# Not uploaded to Vercel: local state, secrets and anything the build makes again.
+.git
+.venv
+.tools
+.data
+**/.env
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+backend/app/static

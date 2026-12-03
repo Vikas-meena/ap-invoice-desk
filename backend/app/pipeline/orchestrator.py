@@ -195,5 +195,22 @@ def submit(run_id: int, mode: str | None = None) -> None:
     _queue.put((run_id, mode))
 
 
+def inline() -> bool:
+    """Serverless hosts (Vercel) freeze a function between requests, so a background thread cannot be trusted
+    to finish. There the run happens inside the request that accepted the invoice."""
+    from ..config import settings
+    return settings.PIPELINE_MODE == "inline"
+
+
+def run_now(run_id: int, mode: str | None = None) -> None:
+    """Run one invoice in the calling thread, under the same lock the worker and the demo reset use."""
+    with _run_lock:
+        try:
+            run_pipeline(run_id, mode)
+        except Exception:
+            log.exception("run %s crashed outside a stage", run_id)
+            hub.publish(run_id, "run.error", {"message": "The run stopped unexpectedly."})
+
+
 def queued() -> int:
     return _queue.qsize()

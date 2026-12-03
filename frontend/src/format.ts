@@ -47,6 +47,7 @@ export const MONEY_FIELDS = new Set(['taxable_subtotal', 'cgst', 'sgst', 'igst',
 export const ACTION_LABEL: Record<string, string> = {
   RUN_CREATED: 'Invoice received', DECISION_ISSUED: 'System decision recorded', EMAIL_DRAFTED: 'Vendor email drafted',
   HUMAN_APPROVED: 'Approved by reviewer', HUMAN_REJECTED: 'Rejected by reviewer', DATA_SEEDED: 'Reference data loaded',
+  VENDOR_ADDED: 'Vendor added to the approved list', VENDOR_BLOCKED: 'Vendor blocked', VENDOR_UNBLOCKED: 'Vendor unblocked',
 }
 export const STAGE_ABOUT = [
   'Store the file and fingerprint it', 'Find out whether the PDF has text or is a scan', 'Read the fields off the invoice',

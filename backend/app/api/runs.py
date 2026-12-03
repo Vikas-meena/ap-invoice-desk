@@ -4,6 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
 from .. import db
@@ -54,7 +55,15 @@ async def start_run(request: Request):
         raise error(exc.http_status, exc.code, str(exc)) from exc
     finally:
         conn.close()
-    orchestrator.submit(run_id)
+    if orchestrator.inline():
+        await run_in_threadpool(orchestrator.run_now, run_id)    # the events URL then replays the finished run
+        conn = db.connect()
+        try:
+            run = runs.get(conn, run_id)
+        finally:
+            conn.close()
+    else:
+        orchestrator.submit(run_id)
     return {"run_id": run_id, "run_code": run["run_code"], "state": run["state"], "file_name": file_name,
             "events_url": f"/api/runs/{run_id}/events", "detail_url": f"/api/runs/{run_id}"}
 

@@ -6,7 +6,7 @@ import shutil
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from .. import db, review
+from .. import db, review, vendors
 from ..config import settings
 from ..pipeline import orchestrator
 from ..pipeline.hub import hub
@@ -21,6 +21,58 @@ def error(status: int, code: str, message: str, data: dict | None = None) -> HTT
     if data:
         body["data"] = data
     return HTTPException(status, {"error": body})
+
+
+def require_admin(request: Request, off_code: str, off_message: str) -> None:
+    if not settings.ADMIN_TOKEN:
+        raise error(403, off_code, off_message)
+    if not hmac.compare_digest(request.headers.get("x-admin-token", ""), settings.ADMIN_TOKEN):
+        raise error(403, "BAD_ADMIN_TOKEN", "The admin token is not correct.")
+
+
+async def json_object(request: Request, hint: str) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise error(400, "INVALID_BODY", hint)
+    return body
+
+
+VENDOR_EDITS_OFF = "Vendor master changes are switched off: no ADMIN_TOKEN is set on the server."
+
+
+@router.post("/vendors", status_code=201)
+async def add_vendor(request: Request):
+    """Add an approved vendor by hand. A privileged change: it needs the admin token and a named person."""
+    require_admin(request, "VENDOR_EDITS_DISABLED", VENDOR_EDITS_OFF)
+    body = await json_object(request, "Send a JSON object with legal_name, gstin, contact_email and added_by.")
+    conn = db.connect()
+    try:
+        return vendors.add(conn, legal_name=body.get("legal_name"), gstin=body.get("gstin"),
+                           contact_email=body.get("contact_email"), payment_terms_days=body.get("payment_terms_days", 30),
+                           added_by=body.get("added_by"), note=body.get("note") or "",
+                           confirm_similar_name=body.get("confirm_similar_name") is True)
+    except vendors.VendorError as exc:
+        raise error(exc.status, exc.code, str(exc), exc.data) from exc
+    finally:
+        conn.close()
+
+
+@router.post("/vendors/{vendor_id}/status")
+async def vendor_status(vendor_id: int, request: Request):
+    """Block or unblock a vendor. Invoices from a blocked vendor are held at stage 5."""
+    require_admin(request, "VENDOR_EDITS_DISABLED", VENDOR_EDITS_OFF)
+    body = await json_object(request, "Send a JSON object with status, changed_by and note.")
+    conn = db.connect()
+    try:
+        return vendors.set_status(conn, vendor_id, status=body.get("status"), changed_by=body.get("changed_by"),
+                                  note=body.get("note"))
+    except vendors.VendorError as exc:
+        raise error(exc.status, exc.code, str(exc), exc.data) from exc
+    finally:
+        conn.close()
 
 
 @router.post("/runs/{run_id}/review")
@@ -87,10 +139,7 @@ def audit_verify():
 @router.post("/admin/reset")
 def reset(request: Request):
     """Demo control: wipes every run and the audit trail, then reseeds. It would not exist in production."""
-    if not settings.ADMIN_TOKEN:
-        raise error(403, "RESET_DISABLED", "Reset is switched off: no ADMIN_TOKEN is set on the server.")
-    if not hmac.compare_digest(request.headers.get("x-admin-token", ""), settings.ADMIN_TOKEN):
-        raise error(403, "BAD_ADMIN_TOKEN", "The admin token is not correct.")
+    require_admin(request, "RESET_DISABLED", "Reset is switched off: no ADMIN_TOKEN is set on the server.")
     try:
         with orchestrator.exclusive():                      # no run is in progress, and none can start
             for suffix in ("", "-wal", "-shm"):

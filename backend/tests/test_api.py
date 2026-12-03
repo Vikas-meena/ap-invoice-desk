@@ -60,3 +60,17 @@ def test_corrupt_pdf_is_held_not_crashed(fresh):
         detail = wait_done(client, r.json()["run_id"])
         assert detail["run"]["system_decision"] == "HOLD"
         assert detail["stages"][1]["reason_code"] == "UNREADABLE_FILE"
+
+
+def test_inline_mode_finishes_inside_the_request(fresh, monkeypatch):
+    """The Vercel path: no worker thread; POST returns a finished run and the event stream replays it."""
+    from app.config import settings
+    from app.main import app
+    monkeypatch.setattr(settings, "PIPELINE_MODE", "inline")
+    with TestClient(app) as client:
+        started = client.post("/api/runs", json={"sample_id": "S-01"}).json()
+        assert started["state"] == "COMPLETED"
+        assert client.get(f"/api/runs/{started['run_id']}").json()["run"]["system_decision"] == "APPROVE"
+        stream = client.get(started["events_url"]).text
+        assert stream.count("event: stage.completed") == 9 and "event: run.completed" in stream
+        assert client.get("/api/config").json()["pipeline_mode"] == "inline"

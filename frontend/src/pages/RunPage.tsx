@@ -9,7 +9,8 @@ import { StageSlip } from '../StageSlip'
 import { ErrorState, Loading, Stamp, decisionStamp } from '../ui'
 import { useRunStream } from '../useRunStream'
 
-const MAX_BYTES = 10 * 1024 * 1024
+const DEFAULT_MAX_BYTES = 10 * 1024 * 1024
+const mb = (bytes: number) => `${Math.round(bytes / (1024 * 1024))} MB`
 
 export function RunPage() {
   const [params, setParams] = useSearchParams()
@@ -26,6 +27,8 @@ export function RunPage() {
   }, [runId])
 
   const samples = useQuery({ queryKey: ['samples'], queryFn: api.samples, staleTime: Infinity })
+  const config = useQuery({ queryKey: ['config'], queryFn: api.config, staleTime: 60_000 })
+  const maxBytes = config.data?.limits.max_upload_bytes ?? DEFAULT_MAX_BYTES     // 4 MB on Vercel, 10 MB elsewhere
   const stream = useRunStream(runId)
   const busy = stream.phase === 'waiting' || stream.phase === 'running'
   const detail = useQuery({ queryKey: ['run', runId], queryFn: () => api.run(runId!), enabled: runId != null && stream.phase === 'done' })
@@ -39,7 +42,7 @@ export function RunPage() {
   const upload = (file: File | undefined) => {
     if (!file) return
     if (!file.name.toLowerCase().endsWith('.pdf') && file.type !== 'application/pdf') return setProblem(`${file.name} is not a PDF. Choose a PDF invoice.`)
-    if (file.size > MAX_BYTES) return setProblem(`${file.name} is larger than 10 MB.`)
+    if (file.size > maxBytes) return setProblem(`${file.name} is larger than ${mb(maxBytes)}.`)
     setActiveSample(null)
     startUpload.mutate(file)
   }
@@ -60,7 +63,7 @@ export function RunPage() {
           <FileUp size={22} aria-hidden className="muted" />
           <div>Drop a PDF invoice here</div>
           <button className="btn btn-pen" disabled={busy || starting} onClick={() => fileInput.current?.click()}>Choose a PDF</button>
-          <div className="small faint">One file, up to 10 MB. Text PDFs and scans both work.</div>
+          <div className="small faint">One file, up to {mb(maxBytes)}. Text PDFs and scans both work.</div>
           <input ref={fileInput} type="file" accept="application/pdf,.pdf" hidden
                  onChange={(e) => { upload(e.target.files?.[0]); e.target.value = '' }} />
         </div>
@@ -91,7 +94,10 @@ export function RunPage() {
           <div>
             <h2 id="slip-title">{stream.runCode ? `${stream.runCode}: ${stream.fileName}` : 'Nine checks, in order'}</h2>
             <div className="small muted">
-              {stream.phase === 'idle' && 'Choose an invoice. Each check reports here as it finishes.'}
+              {stream.phase === 'idle' && !starting && 'Choose an invoice. Each check reports here as it finishes.'}
+              {stream.phase === 'idle' && starting && (config.data?.pipeline_mode === 'inline'
+                ? 'Reading and checking the invoice on the server. A scanned page can take up to half a minute.'
+                : 'Sending the invoice.')}
               {stream.phase === 'waiting' && 'Waiting for the worker to pick it up.'}
               {stream.phase === 'running' && (stream.reconnecting ? 'Connection lost. Reconnecting; no stage will be missed.' : 'Checking now.')}
               {stream.phase === 'done' && `Finished in ${seconds(stream.result?.duration_ms)}.`}

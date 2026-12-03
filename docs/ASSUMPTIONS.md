@@ -22,3 +22,5 @@ Recorded so each can be cited in the interview. "Effect if wrong" says how much 
 | A16 | Edit distance on the invoice number counts as a duplicate signal only together with the same amount | Consecutive invoice numbers would all be flagged |
 | A17 | The reading model is a setting: Gemini by default, open-source Qwen on Groq as the second option; the rules never depend on which one read the invoice | Changing provider would change decisions |
 | A18 | Only synthetic invoices are sent to the free model tier; real invoices would need a paid tier with a no-training data policy | Supplier data could be retained by the provider |
+| A19 | Changing the vendor master is privileged: it needs the admin token and a named person, and is audited | Real roles (maker-checker on vendor onboarding) would replace the shared token |
+| A20 | On Vercel the database lives in the function's temporary disk and is reseeded on a cold start | A hosted database is needed before any real data is kept |

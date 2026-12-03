@@ -58,7 +58,11 @@ export type Config = {
   confidence: { high: number; low: number }
   po_inference: { min_score: number; min_margin: number; weights: { amount: number; lines: number; date: number } }
   extraction: Extraction
+  limits: { max_upload_bytes: number; max_pages: number }
+  pipeline_mode: 'worker' | 'inline'
 }
+export type NewVendor = { legal_name: string; gstin: string; contact_email: string; payment_terms_days: number; added_by: string; note: string; confirm_similar_name?: boolean }
+export type AddedVendor = { vendor: Vendor; same_pan_as: string[]; held_invoices_with_gstin: { id: number; run_code: string; invoice_number: string | null; grand_total_paise: number | null }[] }
 export type ReviewResult = { run_id: number; final_status: FinalStatus; reviewed_by: string; po: { po_number: string; remaining_before_paise: number; remaining_after_paise: number } | null; over_balance_by_paise: number; email_draft: EmailDraft | null }
 export type StartedRun = { run_id: number; run_code: string; file_name: string; events_url: string }
 
@@ -101,6 +105,9 @@ export const api = {
   purchaseOrders: () => call<{ items: PurchaseOrder[] }>('/api/purchase-orders'),
   purchaseOrder: (id: number) => call<{ po: PurchaseOrder; invoices: PoInvoice[] }>(`/api/purchase-orders/${id}`),
   vendors: () => call<{ items: Vendor[] }>('/api/vendors'),
+  addVendor: (token: string, body: NewVendor) => call<AddedVendor>('/api/vendors', json(body, { 'X-Admin-Token': token })),
+  setVendorStatus: (token: string, id: number, body: { status: 'ACTIVE' | 'BLOCKED'; changed_by: string; note: string }) =>
+    call<{ vendor: Vendor }>(`/api/vendors/${id}/status`, json(body, { 'X-Admin-Token': token })),
   audit: (limit = 50) => call<{ items: AuditRow[] }>(`/api/audit?limit=${limit}`),
   auditVerify: () => call<{ ok: boolean; rows_checked: number; first_bad_id: number | null }>('/api/audit/verify'),
   reset: (token: string) => call<{ ok: boolean; seeded_runs: number }>('/api/admin/reset', json({}, { 'X-Admin-Token': token })),

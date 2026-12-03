@@ -1,0 +1,20 @@
+# Read by Vercel only (the backend's own test and lint settings are in backend/pyproject.toml).
+[project]
+name = "ap-invoice-desk"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "python-multipart>=0.0.9",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "httpx>=0.27",
+  "pymupdf>=1.24",
+  "pillow>=10.3",
+  "rapidfuzz>=3.9",
+  "pytesseract>=0.3.10",
+]
+
+[tool.vercel]
+entrypoint = "index:app"

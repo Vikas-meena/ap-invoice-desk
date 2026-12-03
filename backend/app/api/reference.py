@@ -47,6 +47,8 @@ def config():
                          "weights": {"amount": settings.PO_WEIGHT_AMOUNT, "lines": settings.PO_WEIGHT_LINES,
                                      "date": settings.PO_WEIGHT_DATE}},
         "extraction": extraction_info(),
+        "limits": {"max_upload_bytes": settings.MAX_UPLOAD_BYTES, "max_pages": settings.MAX_PAGES},
+        "pipeline_mode": settings.PIPELINE_MODE,
     }
 
 
