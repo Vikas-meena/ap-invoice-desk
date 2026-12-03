@@ -108,7 +108,7 @@ that is fixed, **Re-check with current data** on the invoice page sends the same
 a new run. The held run is kept as history and linked to the new one. It leaves the review queue and no longer
 counts as an earlier copy in the duplicate check. The rules' first decision is never rewritten.
 
-Demo story: run S-10 (held, 6% over PO-2026-0109). Import a sheet raising that PO to ₹2,50,160. Open the held
+Demo story: run S-10 (held, 6% over PO-2026-0109). Import `docs/po_import_example.csv`, which raises that PO to ₹2,50,160 and adds a new one. Open the held
 invoice and re-check it: it is approved, and the PO shows ₹0 remaining.
 
 ## Deploy (Vercel)
