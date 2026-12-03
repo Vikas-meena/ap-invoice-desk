@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from .. import db
+from .. import db, recheck
 from ..config import settings
 from ..pipeline import orchestrator
 from ..pipeline.stages.s1_intake import IntakeError, create_run
@@ -55,17 +55,43 @@ async def start_run(request: Request):
         raise error(exc.http_status, exc.code, str(exc)) from exc
     finally:
         conn.close()
+    return await dispatch(run_id)
+
+
+async def dispatch(run_id: int) -> dict:
+    """Start stages 2 to 9: inside this request on a serverless host, otherwise on the worker."""
     if orchestrator.inline():
         await run_in_threadpool(orchestrator.run_now, run_id)    # the events URL then replays the finished run
-        conn = db.connect()
-        try:
-            run = runs.get(conn, run_id)
-        finally:
-            conn.close()
     else:
         orchestrator.submit(run_id)
-    return {"run_id": run_id, "run_code": run["run_code"], "state": run["state"], "file_name": file_name,
+    conn = db.connect()
+    try:
+        run = runs.get(conn, run_id)
+    finally:
+        conn.close()
+    return {"run_id": run_id, "run_code": run["run_code"], "state": run["state"], "file_name": run["file_name"],
             "events_url": f"/api/runs/{run_id}/events", "detail_url": f"/api/runs/{run_id}"}
+
+
+@router.post("/runs/{run_id}/recheck", status_code=202)
+async def recheck_run(run_id: int, request: Request):
+    """Run a held invoice's file through all nine stages again, against today's vendors and POs."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise error(400, "INVALID_BODY", "Send a JSON object with requested_by and an optional note.")
+    if orchestrator.queued() >= MAX_QUEUE:
+        raise error(429, "QUEUE_FULL", "Too many invoices are waiting. Try again in a moment.")
+    conn = db.connect()
+    try:
+        started = recheck.start(conn, run_id, requested_by=str(body.get("requested_by") or ""), note=str(body.get("note") or ""))
+    except recheck.RecheckError as exc:
+        raise error(exc.status, exc.code, str(exc)) from exc
+    finally:
+        conn.close()
+    return await dispatch(started["run_id"]) | {"recheck_of": run_id}
 
 
 @router.get("/runs")

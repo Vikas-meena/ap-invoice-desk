@@ -101,7 +101,7 @@ def earlier_live_invoices(conn, run_id: int, vendor_id: int | None, vendor_gstin
     rows = conn.execute(
         f"SELECT id, run_code, invoice_number, invoice_number_n1, invoice_number_n2, invoice_date,"
         f" grand_total_paise, final_status, created_at FROM invoice_runs"
-        f" WHERE {where} AND id != ? AND final_status IN ('APPROVED', 'HELD') ORDER BY id", (arg, run_id))
+        f" WHERE {where} AND id != ? AND final_status IN ('APPROVED', 'HELD') AND superseded_by IS NULL ORDER BY id", (arg, run_id))
     return [dict(r) for r in rows]
 
 
@@ -110,6 +110,8 @@ def list_runs(conn, *, status: str | None = None, decision: str | None = None, q
     where, args = ["1=1"], []
     if status:
         where.append("r.final_status = ?"); args.append(status)
+        if status == "HELD":
+            where.append("r.superseded_by IS NULL")          # a re-checked invoice is no longer waiting
     if decision:
         where.append("r.system_decision = ?"); args.append(decision)
     if q:
@@ -121,7 +123,8 @@ def list_runs(conn, *, status: str | None = None, decision: str | None = None, q
             " LEFT JOIN purchase_orders po ON po.id = r.po_id WHERE " + " AND ".join(where))
     total = conn.execute("SELECT COUNT(*)" + base, args).fetchone()[0]
     rows = conn.execute(
-        "SELECT r.*, COALESCE(v.legal_name, r.vendor_name_raw) AS vendor_name, po.po_number" + base
+        "SELECT r.*, COALESCE(v.legal_name, r.vendor_name_raw) AS vendor_name, po.po_number,"
+        " (SELECT run_code FROM invoice_runs n WHERE n.id = r.superseded_by) AS superseded_by_code" + base
         + " ORDER BY r.id DESC LIMIT ? OFFSET ?", (*args, limit, offset)).fetchall()
     return total, [_run(r) for r in rows]
 
@@ -144,12 +147,13 @@ def unfinished(conn) -> list[int]:
 def kpis(conn) -> dict:
     def grouped(column: str, keys: tuple[str, ...]) -> dict:
         found = dict(conn.execute(
-            f"SELECT {column}, COUNT(*) FROM invoice_runs WHERE system_decision IS NOT NULL GROUP BY {column}").fetchall())
+            f"SELECT {column}, COUNT(*) FROM invoice_runs WHERE system_decision IS NOT NULL AND superseded_by IS NULL"
+            f" GROUP BY {column}").fetchall())
         return {k: found.get(k, 0) for k in keys}
 
     def value(status: str) -> int:
-        return conn.execute("SELECT COALESCE(SUM(grand_total_paise), 0) FROM invoice_runs WHERE final_status = ?",
-                            (status,)).fetchone()[0]
+        return conn.execute("SELECT COALESCE(SUM(grand_total_paise), 0) FROM invoice_runs WHERE final_status = ?"
+                            " AND superseded_by IS NULL", (status,)).fetchone()[0]
 
     by_decision = grouped("system_decision", ("APPROVE", "HOLD", "REJECT"))
     by_status = grouped("final_status", ("APPROVED", "HELD", "REJECTED"))
@@ -166,6 +170,7 @@ def kpis(conn) -> dict:
         "reviewed_by_person": one("SELECT COUNT(*) FROM invoice_runs WHERE reviewed_at IS NOT NULL"),
         "in_progress": one("SELECT COUNT(*) FROM invoice_runs WHERE system_decision IS NULL"),
         "seeded_runs": one("SELECT COUNT(*) FROM invoice_runs WHERE source = 'SEED'"),
+        "rechecked_runs": one("SELECT COUNT(*) FROM invoice_runs WHERE superseded_by IS NOT NULL"),
         "approved_value_paise": value("APPROVED"), "held_value_paise": value("HELD"),
         "rejected_value_paise": value("REJECTED"),
         "median_duration_ms": durations[len(durations) // 2] if durations else None,

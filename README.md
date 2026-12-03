@@ -28,7 +28,7 @@ local readers become the cross-check and the fallback.
 
 ```bash
 make install        # once: Python and front-end packages
-make test           # 142 tests, no network needed (the model is simulated)
+make test           # 149 tests, no network needed (the model is simulated)
 make demo           # all ten sample invoices in the terminal, stage by stage
 make ui             # build the screens (once, and again after front-end changes)
 make dev            # the app on http://localhost:8000, API docs at /docs
@@ -41,7 +41,7 @@ make dev            # the app on http://localhost:8000, API docs at /docs
 | Process an invoice | `/` | Upload a PDF or pick a sample; the nine checks report live, then the decision is stamped |
 | All invoices | `/invoices` | Counts and value by outcome, filters, search, approve or reject held invoices |
 | One invoice | `/invoices/3` | The page image beside what was read, why it was decided, PO balance, email draft, audit trail |
-| POs, vendors and rules | `/reference` | PO balances, the vendor master (add a vendor, block or unblock one), the thresholds in force, audit-chain check, demo reset |
+| POs, vendors and rules | `/reference` | PO balances, PO spreadsheet import and export, the vendor master (add a vendor, block or unblock one), the thresholds in force, audit-chain check, demo reset |
 
 A held invoice is approved or rejected in the review dialog. It needs a name and a note, a suggested PO must be
 confirmed, and approving over the PO balance needs an explicit tick. The server re-checks all of this inside one
@@ -80,6 +80,36 @@ identical to an existing vendor needs an explicit "different registration" tick.
 name and the admin token, and it is written to the hash-chained audit trail. Blocking a vendor holds its
 next invoices at stage 5. The API is `POST /api/vendors` and `POST /api/vendors/{id}/status`, both with the
 `X-Admin-Token` header.
+
+## Purchase orders from a spreadsheet
+
+**Import spreadsheet** on `/reference` takes a `.csv` or `.xlsx` file with one row per PO line. Rows with the same
+`po_number` form one PO.
+
+| Column | Required | Notes |
+|---|---|---|
+| `po_number` | yes | Letters, digits and `/ _ . -` |
+| `vendor_gstin` or `vendor_code` | yes | The vendor must already be approved |
+| `po_date` | yes | `YYYY-MM-DD`, `DD-MM-YYYY` or `DD/MM/YYYY`; not in the future |
+| `po_total` | yes | Rupees, including GST; `₹` and Indian commas are fine |
+| `description`, `gst_rate` (default 18), `status` (`OPEN`, `CLOSED`, `CANCELLED`) | no | |
+| `item_description`, `hsn_sac`, `quantity`, `unit`, `unit_price` | no | `unit_price` is before GST; with prices on every line, the lines must add up to `po_total` |
+
+Common header spellings (`PO No`, `GSTIN`, `Total`, `Qty`) are recognised. The file is checked first and every
+change is shown. Nothing is saved until a named person confirms with the admin token. A file with any error
+imports nothing. A PO already in the system is updated in place, but it cannot move to another vendor or drop
+below what is already approved against it. POs missing from the file are left alone. **Download as CSV**
+exports the current POs in the same format, so it doubles as the template.
+
+## Re-checking a held invoice
+
+Many holds are caused by missing reference data: the vendor was not approved yet, or the PO was short. Once
+that is fixed, **Re-check with current data** on the invoice page sends the same PDF through all nine stages as
+a new run. The held run is kept as history and linked to the new one. It leaves the review queue and no longer
+counts as an earlier copy in the duplicate check. The rules' first decision is never rewritten.
+
+Demo story: run S-10 (held, 6% over PO-2026-0109). Import a sheet raising that PO to ₹2,50,160. Open the held
+invoice and re-check it: it is approved, and the PO shows ₹0 remaining.
 
 ## Deploy (Vercel)
 

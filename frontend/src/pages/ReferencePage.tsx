@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, ChevronRight, Plus, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Ban, ChevronRight, Download, Plus, RotateCcw, ShieldAlert, ShieldCheck, Upload } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ApiError, api, type AddedVendor, type Vendor } from '../api'
+import { ApiError, api, type AddedVendor, type ImportResult, type Vendor } from '../api'
 import { ACTION_LABEL, day, dayTime, money } from '../format'
 import { Empty, ErrorState, Loading, StatusChip } from '../ui'
 
@@ -24,9 +24,17 @@ export function ReferencePage() {
 function PurchaseOrders() {
   const q = useQuery({ queryKey: ['pos'], queryFn: api.purchaseOrders })
   const [open, setOpen] = useState<number | null>(null)
+  const [importing, setImporting] = useState(false)
   return (
     <section className="sheet">
-      <div className="sheet-head"><h2>Purchase orders</h2><span className="small muted">Billed and remaining are recalculated from approved invoices every time</span></div>
+      <div className="sheet-head">
+        <div><h2>Purchase orders</h2><span className="small muted">Billed and remaining are recalculated from approved invoices every time</span></div>
+        <div className="flex flex-wrap gap-2">
+          <a className="btn btn-sm" href={api.exportPosUrl} download><Download size={14} aria-hidden />Download as CSV</a>
+          {!importing && <button className="btn btn-sm" onClick={() => setImporting(true)}><Upload size={14} aria-hidden />Import spreadsheet</button>}
+        </div>
+      </div>
+      {importing && <ImportPos onClose={() => setImporting(false)} />}
       {q.isLoading && <Loading lines={6} />}
       {q.isError && <ErrorState error={q.error} retry={q.refetch} />}
       {q.data && (
@@ -60,6 +68,86 @@ function PurchaseOrders() {
         </div>
       )}
     </section>
+  )
+}
+
+function ImportPos({ onClose }: { onClose: () => void }) {
+  const queryClient = useQueryClient()
+  const editor = useEditor()
+  const [file, setFile] = useState<File | null>(null)
+  const [note, setNote] = useState('')
+  const preview = useMutation({ mutationFn: (f: File) => api.importPos(f, { dryRun: true }) })
+  const apply = useMutation({
+    mutationFn: () => api.importPos(file!, { dryRun: false, importedBy: editor.name, note, token: editor.token }),
+    onSuccess: () => { editor.remember(); for (const key of ['pos', 'audit']) queryClient.invalidateQueries({ queryKey: [key] }) },
+  })
+  const choose = (f: File | undefined) => { if (!f) return; setFile(f); apply.reset(); preview.mutate(f) }
+  const plan = apply.data ?? preview.data ?? ((apply.error as ApiError | null)?.data as ImportResult | undefined)
+  const changes = plan ? plan.counts.CREATE + plan.counts.UPDATE : 0
+  const failed = (preview.error ?? (apply.error && !(apply.error as ApiError).data?.pos ? apply.error : null)) as ApiError | null
+  return (
+    <div className="p-4 space-y-3 bg-paper border-b border-rule-soft">
+      <div className="flex justify-between gap-4">
+        <p className="small muted max-w-[80ch]">
+          A <b>.csv</b> or <b>.xlsx</b> file, one row per PO line. Required columns: <code>po_number</code>, <code>vendor_gstin</code> (or <code>vendor_code</code>), <code>po_date</code>, <code>po_total</code> (including GST).
+          Optional: <code>description</code>, <code>gst_rate</code>, <code>status</code>, <code>item_description</code>, <code>hsn_sac</code>, <code>quantity</code>, <code>unit</code>, <code>unit_price</code>.
+          A PO already here is updated; POs not in the file are left alone. You see the changes before anything is saved, and a file with any error is not imported at all.
+          The <a href={api.exportPosUrl} download>current POs as CSV</a> are a ready-made template.
+        </p>
+        <button className="linkish small self-start" onClick={onClose}>Close</button>
+      </div>
+      <input type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onChange={(e) => choose(e.target.files?.[0])} aria-label="PO spreadsheet" />
+      {preview.isPending && <Loading lines={2} />}
+      {failed && <div className="notice" data-tone="reject" role="alert">{failed.message}</div>}
+      {plan && (
+        <div className="space-y-3">
+          <div className="small">
+            <b>{file?.name}</b>: {plan.rows} row{plan.rows === 1 ? '' : 's'}, {plan.counts.CREATE} new PO{plan.counts.CREATE === 1 ? '' : 's'}, {plan.counts.UPDATE} updated, {plan.counts.UNCHANGED} unchanged
+            {plan.errors.length > 0 && <span className="tone-reject font-semibold">, {plan.errors.length} problem{plan.errors.length === 1 ? '' : 's'}</span>}.
+          </div>
+          {plan.errors.length > 0 && (
+            <div className="notice" data-tone="reject" role="alert">
+              <div className="font-semibold">Nothing will be imported until these are fixed in the file:</div>
+              <ul className="small mt-1 space-y-0.5">{plan.errors.map((e, i) => <li key={i}>Row {e.row}{e.po_number ? ` (${e.po_number})` : ''}: {e.message}</li>)}</ul>
+            </div>
+          )}
+          {plan.warnings.length > 0 && (
+            <div className="notice" data-tone="hold"><ul className="small space-y-0.5">{plan.warnings.map((w, i) => <li key={i}>{w.message}</li>)}</ul></div>
+          )}
+          {plan.pos.some((p) => p.action !== 'UNCHANGED') && (
+            <div className="overflow-x-auto sheet">
+              <table className="ledger">
+                <thead><tr><th>Change</th><th>PO</th><th>Vendor</th><th>Date</th><th className="num">Value</th><th>Lines</th><th>Status</th></tr></thead>
+                <tbody>
+                  {plan.pos.filter((p) => p.action !== 'UNCHANGED').map((p) => (
+                    <tr key={p.po_number}>
+                      <td><span className="chip" data-tone={p.action === 'CREATE' ? 'approve' : 'hold'}>{p.action === 'CREATE' ? 'New' : 'Update'}</span>
+                        {p.changes.length > 0 && <div className="small muted mt-1">{p.changes.join(', ')}</div>}</td>
+                      <td className="font-semibold whitespace-nowrap">{p.po_number}<div className="small muted font-normal">{p.description}</div></td>
+                      <td>{p.vendor_code}<div className="small muted">{p.vendor_name}</div></td>
+                      <td className="whitespace-nowrap">{day(p.po_date)}</td>
+                      <td className="num">{money(p.total_paise)}<div className="small faint">GST {p.gst_rate}%</div></td>
+                      <td>{p.line_count}</td><td>{p.status.toLowerCase()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {apply.isSuccess ? (
+            <div className="notice" data-tone="approve" role="status">Imported: {apply.data.counts.CREATE} new and {apply.data.counts.UPDATE} updated purchase orders. Held invoices that were waiting for these POs can now be re-checked from their invoice page.</div>
+          ) : plan.ok && changes > 0 ? (
+            <form className="grid gap-3 sm:grid-cols-3 items-end" onSubmit={(e) => { e.preventDefault(); apply.mutate() }}>
+              {editor.fields}
+              <label className="field"><span>Note (optional)</span><input className="input w-full" value={note} onChange={(e) => setNote(e.target.value)} /></label>
+              <div className="sm:col-span-3 flex gap-2">
+                <button className="btn btn-pen" disabled={!editor.ready || apply.isPending}>{apply.isPending ? 'Importing' : `Import ${changes} change${changes === 1 ? '' : 's'}`}</button>
+              </div>
+            </form>
+          ) : plan.ok ? <p className="small muted">Every PO in this file already matches what is here. There is nothing to import.</p> : null}
+        </div>
+      )}
+    </div>
   )
 }
 

@@ -26,8 +26,19 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS does not add them to an existing database.
+ADDED_COLUMNS = {"invoice_runs": {"recheck_of": "INTEGER REFERENCES invoice_runs(id)",
+                                  "superseded_by": "INTEGER REFERENCES invoice_runs(id)"}}
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.execute("PRAGMA journal_mode = WAL")
+    for table, cols in ADDED_COLUMNS.items():
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+            have = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            for name, decl in cols.items():
+                if name not in have:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
     conn.executescript(SCHEMA_SQL)
 
 

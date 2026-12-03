@@ -5,8 +5,9 @@ import hmac
 import shutil
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import Response
 
-from .. import db, review, vendors
+from .. import db, po_import, review, vendors
 from ..config import settings
 from ..pipeline import orchestrator
 from ..pipeline.hub import hub
@@ -102,6 +103,42 @@ def kpis():
     conn = db.connect()
     try:
         return runs.kpis(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/purchase-orders/export.csv")
+def export_pos():
+    """Every PO in the import format. Also the template for a new spreadsheet."""
+    conn = db.connect()
+    try:
+        body = po_import.export_csv(conn)
+    finally:
+        conn.close()
+    return Response(body, media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="purchase-orders.csv"'})
+
+
+@router.post("/purchase-orders/import")
+async def import_pos(request: Request):
+    """Multipart: file (.csv or .xlsx), dry_run ("true" to preview), imported_by, note.
+    A preview needs nothing else; applying needs the admin token."""
+    if not request.headers.get("content-type", "").startswith("multipart/form-data"):
+        raise error(400, "INVALID_BODY", "Send the spreadsheet as multipart form data in a field called file.")
+    form = await request.form()
+    upload = form.get("file")
+    if upload is None or not hasattr(upload, "read"):
+        raise error(400, "NO_FILE", "Choose a .csv or .xlsx file.")
+    dry_run = str(form.get("dry_run") or "").lower() in ("1", "true", "yes")
+    if not dry_run:
+        require_admin(request, "PO_IMPORT_DISABLED", "PO import is switched off: no ADMIN_TOKEN is set on the server.")
+    data = await upload.read()
+    conn = db.connect()
+    try:
+        return po_import.run(conn, data, upload.filename or "", dry_run=dry_run,
+                             imported_by=str(form.get("imported_by") or ""), note=str(form.get("note") or ""))
+    except po_import.ImportError_ as exc:
+        raise error(exc.status, exc.code, str(exc), exc.data) from exc
     finally:
         conn.close()
 

@@ -86,6 +86,7 @@ export function DashboardPage() {
                       <StatusChip status={r.final_status} />
                       {r.reviewed_by && <div className="small muted mt-1">by {r.reviewed_by}, after a hold</div>}
                       {!r.reviewed_by && r.final_status && r.final_status !== 'HELD' && <div className="small faint mt-1">by the rules</div>}
+                      {r.superseded_by_code && <div className="small muted mt-1">re-checked as {r.superseded_by_code}</div>}
                     </td>
                     <td className="max-w-[26rem]">{r.main_reason?.message ?? <span className="muted">Every check passed.</span>}</td>
                     <td className="whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
@@ -149,7 +150,7 @@ function Tally({ k, onFilter }: { k: Kpis; onFilter: (status: string) => void })
         </table>
       </div>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-3 content-start lg:border-l lg:border-rule lg:pl-6">
-        <div><dt className="small muted">Invoices processed</dt><dd className="text-xl font-bold">{k.total_runs}{k.seeded_runs > 0 && <span className="small faint font-normal"> incl. {k.seeded_runs} seeded</span>}</dd></div>
+        <div><dt className="small muted">Invoices processed</dt><dd className="text-xl font-bold">{k.total_runs}{k.seeded_runs > 0 && <span className="small faint font-normal"> incl. {k.seeded_runs} seeded</span>}{k.rechecked_runs > 0 && <span className="small faint font-normal">; {k.rechecked_runs} held run{k.rechecked_runs === 1 ? '' : 's'} replaced by a re-check</span>}</dd></div>
         <div><dt className="small muted">Approved without a person</dt><dd className="text-xl font-bold">{percent(k.auto_approval_rate) || 'none yet'}</dd></div>
         <div><dt className="small muted">Median time per invoice</dt><dd className="text-xl font-bold">{seconds(k.median_duration_ms) || 'none yet'}</dd></div>
         <div><dt className="small muted">Decided by a reviewer</dt><dd className="text-xl font-bold">{k.reviewed_by_person}</dd></div>

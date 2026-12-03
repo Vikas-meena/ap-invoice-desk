@@ -24,12 +24,14 @@ export type RunCore = {
   system_decision: Decision | null; final_status: FinalStatus | null; extraction_source: string | null
   duration_ms: number | null; created_at: string; reviewed_by: string | null; reviewed_at: string | null
 }
-export type RunSummary = RunCore & { vendor_name: string | null; po_number: string | null; po_match_type: string | null; main_reason: { code: string; message: string } | null; can_review: boolean }
+export type RunSummary = RunCore & { vendor_name: string | null; po_number: string | null; po_match_type: string | null; main_reason: { code: string; message: string } | null; can_review: boolean; superseded_by: number | null; superseded_by_code: string | null }
+export type RunLink = { id: number; run_code: string; final_status: FinalStatus | null }
 export type RunDetail = {
   run: RunCore & {
     page_count: number; read_path: string | null; extractor_model: string | null; fallback_reason: string | null
     taxable_paise: number | null; tax_paise: number | null; decision_summary: string | null; review_note: string | null
     vendor_name_on_invoice: string | null; vendor_gstin_on_invoice: string | null
+    recheck_of: RunLink | null; superseded_by: RunLink | null; can_recheck: boolean
     vendor: { id: number; code: string; legal_name: string; gstin: string; contact_email: string } | null
     po: { id: number; po_number: string; match_type: string | null; score: number | null; description: string; total_paise: number; billed_paise: number; remaining_paise: number } | null
   }
@@ -46,7 +48,7 @@ export type PoInvoice = { id: number; run_code: string; invoice_number: string |
 export type Vendor = { id: number; vendor_code: string; legal_name: string; gstin: string; state_code: string; contact_email: string; payment_terms_days: number; status: string }
 export type Kpis = {
   total_runs: number; by_decision: Record<Decision, number>; by_status: Record<FinalStatus, number>
-  auto_approval_rate: number | null; awaiting_review: number; reviewed_by_person: number; in_progress: number; seeded_runs: number
+  auto_approval_rate: number | null; awaiting_review: number; reviewed_by_person: number; in_progress: number; seeded_runs: number; rechecked_runs: number
   approved_value_paise: number; held_value_paise: number; rejected_value_paise: number; median_duration_ms: number | null
   extraction_sources: Record<string, number>
 }
@@ -63,6 +65,9 @@ export type Config = {
 }
 export type NewVendor = { legal_name: string; gstin: string; contact_email: string; payment_terms_days: number; added_by: string; note: string; confirm_similar_name?: boolean }
 export type AddedVendor = { vendor: Vendor; same_pan_as: string[]; held_invoices_with_gstin: { id: number; run_code: string; invoice_number: string | null; grand_total_paise: number | null }[] }
+export type PlannedPo = { po_number: string; action: 'CREATE' | 'UPDATE' | 'UNCHANGED'; rows: number[]; vendor_code: string; vendor_name: string; po_date: string; description: string; gst_rate: number; total_paise: number; status: string; line_count: number; changes: string[]; billed_paise: number }
+export type ImportProblem = { row: number; po_number: string | null; message: string }
+export type ImportResult = { rows: number; pos: PlannedPo[]; counts: { CREATE: number; UPDATE: number; UNCHANGED: number }; errors: ImportProblem[]; warnings: ImportProblem[]; ok: boolean; applied: boolean }
 export type ReviewResult = { run_id: number; final_status: FinalStatus; reviewed_by: string; po: { po_number: string; remaining_before_paise: number; remaining_after_paise: number } | null; over_balance_by_paise: number; email_draft: EmailDraft | null }
 export type StartedRun = { run_id: number; run_code: string; file_name: string; events_url: string }
 
@@ -101,6 +106,15 @@ export const api = {
   run: (id: number) => call<RunDetail>(`/api/runs/${id}`),
   review: (id: number, body: { action: 'APPROVE' | 'REJECT'; reviewer: string; note: string; po_id?: number; confirm_overage?: boolean }) =>
     call<ReviewResult>(`/api/runs/${id}/review`, json(body)),
+  recheck: (id: number, body: { requested_by: string; note: string }) => call<StartedRun>(`/api/runs/${id}/recheck`, json(body)),
+  importPos: (file: File, opts: { dryRun: boolean; importedBy?: string; note?: string; token?: string }) => {
+    const form = new FormData()
+    form.append('file', file); form.append('dry_run', String(opts.dryRun))
+    if (opts.importedBy) form.append('imported_by', opts.importedBy)
+    if (opts.note) form.append('note', opts.note)
+    return call<ImportResult>('/api/purchase-orders/import', { method: 'POST', body: form, headers: opts.token ? { 'X-Admin-Token': opts.token } : {} })
+  },
+  exportPosUrl: '/api/purchase-orders/export.csv',
   kpis: () => call<Kpis>('/api/dashboard/kpis'),
   purchaseOrders: () => call<{ items: PurchaseOrder[] }>('/api/purchase-orders'),
   purchaseOrder: (id: number) => call<{ po: PurchaseOrder; invoices: PoInvoice[] }>(`/api/purchase-orders/${id}`),

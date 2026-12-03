@@ -24,3 +24,5 @@ Recorded so each can be cited in the interview. "Effect if wrong" says how much 
 | A18 | Only synthetic invoices are sent to the free model tier; real invoices would need a paid tier with a no-training data policy | Supplier data could be retained by the provider |
 | A19 | Changing the vendor master is privileged: it needs the admin token and a named person, and is audited | Real roles (maker-checker on vendor onboarding) would replace the shared token |
 | A20 | On Vercel the database lives in the function's temporary disk and is reseeded on a cold start | A hosted database is needed before any real data is kept |
+| A21 | A PO import updates POs in place and never deletes; closing or cancelling is done through the status column | A full replace would need a rule for POs that already have invoices |
+| A22 | A re-check creates a new run; the held run is kept, marked superseded, and leaves the review queue | Re-deciding in place would rewrite the system's first decision, which the schema forbids |

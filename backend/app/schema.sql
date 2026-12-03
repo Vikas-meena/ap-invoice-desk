@@ -67,7 +67,9 @@ CREATE TABLE IF NOT EXISTS invoice_runs (
   review_note         TEXT,
   created_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   completed_at        TEXT,
-  duration_ms         INTEGER
+  duration_ms         INTEGER,
+  recheck_of          INTEGER REFERENCES invoice_runs(id),   -- this run re-checks an earlier held run
+  superseded_by       INTEGER REFERENCES invoice_runs(id)    -- a held run that was re-checked; closed
 );
 CREATE INDEX IF NOT EXISTS ix_runs_dup_n1    ON invoice_runs(vendor_id, invoice_number_n1);
 CREATE INDEX IF NOT EXISTS ix_runs_dup_total ON invoice_runs(vendor_id, grand_total_paise, invoice_date);

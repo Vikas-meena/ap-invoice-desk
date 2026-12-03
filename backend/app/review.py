@@ -33,7 +33,7 @@ def approve_blocker(run: dict) -> str | None:
 
 def options(conn, run: dict) -> dict:
     """What the review dialog needs: whether a PO must be chosen, and the POs that may be chosen."""
-    held = run["final_status"] == "HELD"
+    held = run["final_status"] == "HELD" and not run.get("superseded_by")
     blocker = approve_blocker(run) if held else None
     pos = []
     if held and run["vendor_id"] is not None:
@@ -64,6 +64,8 @@ def apply(conn, run_id: int, *, action: str, reviewer: str, note: str, po_id: in
         run = runs.get(conn, run_id)                         # re-read under the write lock
         if run is None:
             raise ReviewError(404, "RUN_NOT_FOUND", "There is no run with that ID.")
+        if run.get("superseded_by"):
+            raise ReviewError(409, "RUN_RECHECKED", "This invoice was re-checked; review the newer run instead.")
         if run["final_status"] != "HELD":
             state = (run["final_status"] or "still being processed").lower()
             raise ReviewError(409, "RUN_NOT_HELD", f"Only held invoices can be reviewed. This one is {state}.")

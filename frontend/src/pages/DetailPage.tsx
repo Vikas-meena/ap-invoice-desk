@@ -1,8 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
-import { ArrowLeft, Copy, ExternalLink, Mail, ZoomIn, ZoomOut } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ArrowLeft, Copy, ExternalLink, Mail, RefreshCw, ZoomIn, ZoomOut } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { api, type EmailDraft, type RunDetail } from '../api'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { ApiError, api, type EmailDraft, type RunDetail } from '../api'
 import { ACTION_LABEL, FALLBACK_WHY, FIELD_LABEL, MONEY_FIELDS, READER, STATUS_TONE, day, dayTime, money, percent, rupees, seconds } from '../format'
 import { ReviewDialog } from '../ReviewDialog'
 import { StageSlip } from '../StageSlip'
@@ -37,12 +37,22 @@ export function DetailPage() {
               {run.final_status === 'APPROVED' ? 'Approved' : 'Rejected'} by <b>{run.reviewed_by}</b> on {dayTime(run.reviewed_at)}, after the rules held it: “{run.review_note}”
             </p>
           )}
+          {run.recheck_of && (
+            <p className="mt-3 notice">This is a re-check of <Link to={`/invoices/${run.recheck_of.id}`}>{run.recheck_of.run_code}</Link>, which the rules had held. The same file went through all nine checks again against the current vendors and purchase orders.</p>
+          )}
+          {run.superseded_by && (
+            <p className="mt-3 notice" data-tone="hold">
+              Re-checked as <Link to={`/invoices/${run.superseded_by.id}`}>{run.superseded_by.run_code}</Link>
+              {run.superseded_by.final_status ? `, which is ${run.superseded_by.final_status.toLowerCase()}` : ''}. This record is kept as history and is no longer waiting for review.
+            </p>
+          )}
           {d.review.can_review && (
             <div className="mt-4 flex flex-wrap gap-2">
               <button className="btn btn-approve" onClick={() => setReviewing('APPROVE')}>Approve for payment</button>
               <button className="btn btn-reject" onClick={() => setReviewing('REJECT')}>Reject and return</button>
             </div>
           )}
+          {run.can_recheck && <Recheck runId={id} />}
         </div>
         <div className="px-4 justify-self-center">
           {!run.system_decision ? <span className="chip" data-tone="run"><i className="pulse" aria-hidden />Processing</span>
@@ -69,6 +79,45 @@ export function DetailPage() {
       </div>
       {reviewing && <ReviewDialog runId={id} action={reviewing} onClose={() => setReviewing(null)} />}
     </div>
+  )
+}
+
+const NAME_KEY = 'ap-desk-reviewer'
+
+/** Fixed the reason it was held (added the vendor, imported the PO)? Run the same file through the checks again. */
+function Recheck({ runId }: { runId: number }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState(() => { try { return localStorage.getItem(NAME_KEY) ?? '' } catch { return '' } })
+  const [note, setNote] = useState('')
+  const start = useMutation({
+    mutationFn: () => api.recheck(runId, { requested_by: name, note }),
+    onSuccess: (r) => {
+      try { localStorage.setItem(NAME_KEY, name.trim()) } catch { /* storage unavailable */ }
+      for (const key of ['runs', 'run', 'kpis', 'audit']) queryClient.invalidateQueries({ queryKey: [key] })
+      navigate(`/?run=${r.run_id}`)
+    },
+  })
+  if (!open) return (
+    <div className="mt-3 small muted flex flex-wrap items-center gap-2">
+      <span>Fixed the reason it was held, for example by adding the vendor or importing the PO?</span>
+      <button className="btn btn-sm" onClick={() => setOpen(true)}><RefreshCw size={14} aria-hidden />Re-check with current data</button>
+    </div>
+  )
+  return (
+    <form className="mt-4 p-3 bg-paper space-y-3" onSubmit={(e) => { e.preventDefault(); start.mutate() }}>
+      <p className="small muted">The same PDF goes through all nine checks again as a new run. This one is kept as history; nothing here is changed.</p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="field"><span>Your name</span><input className="input w-full" value={name} onChange={(e) => setName(e.target.value)} required minLength={2} autoFocus /></label>
+        <label className="field"><span>What changed (optional)</span><input className="input w-full" value={note} onChange={(e) => setNote(e.target.value)} placeholder="for example, PO amended to the new total" /></label>
+      </div>
+      {start.isError && <div className="notice" data-tone="reject" role="alert">{(start.error as ApiError).message}</div>}
+      <div className="flex gap-2">
+        <button className="btn btn-pen" disabled={name.trim().length < 2 || start.isPending}>{start.isPending ? 'Re-checking' : 'Re-check now'}</button>
+        <button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
   )
 }
 

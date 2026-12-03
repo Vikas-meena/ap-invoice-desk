@@ -26,7 +26,14 @@ def run_summary(run: dict) -> dict:
                                    "final_status", "extraction_source", "duration_ms", "po_match_type",
                                    "reviewed_by", "reviewed_at")},
             "vendor_name": run.get("vendor_name"), "po_number": run.get("po_number"),
-            "main_reason": _main_reason(run), "can_review": run["final_status"] == "HELD"}
+            "main_reason": _main_reason(run),
+            "can_review": run["final_status"] == "HELD" and not run.get("superseded_by"),
+            "superseded_by": run.get("superseded_by"), "superseded_by_code": run.get("superseded_by_code")}
+
+
+def _link(conn, run_id: int | None) -> dict | None:
+    other = runs.get(conn, run_id) if run_id else None
+    return {"id": other["id"], "run_code": other["run_code"], "final_status": other["final_status"]} if other else None
 
 
 def run_detail(conn, run_id: int) -> dict | None:
@@ -52,6 +59,8 @@ def run_detail(conn, run_id: int) -> dict | None:
                   for s in stages if s["stage_no"] == 6 for c in s["details"].get("checks", []) if c.get("data")]
     return {
         "run": {**{k: run[k] for k in RUN_KEYS},
+                "recheck_of": _link(conn, run.get("recheck_of")), "superseded_by": _link(conn, run.get("superseded_by")),
+                "can_recheck": run["final_status"] == "HELD" and not run.get("superseded_by"),
                 "vendor_name_on_invoice": run["vendor_name_raw"], "vendor_gstin_on_invoice": run["vendor_gstin_raw"],
                 "vendor": {"id": vendor["id"], "code": vendor["vendor_code"], "legal_name": vendor["legal_name"],
                            "gstin": vendor["gstin"], "contact_email": vendor["contact_email"]} if vendor else None,

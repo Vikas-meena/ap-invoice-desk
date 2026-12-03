@@ -39,13 +39,18 @@ S-06 held; S-07 held; S-08 rejected.
 | The page takes a minute to load | The free service was asleep | Wait; it starts in the seeded state |
 | A run says "the model provider is rate limiting" or "returned an error" | Gemini's free quota or an outage | Nothing. The local reader took over and the decision is the same. Say so: it is a designed behaviour |
 | The top-right line says the model is paused | Two model failures in a row; it retries after 60 seconds | Carry on; runs use the local reader meanwhile |
-| The public URL will not open | Render is down or still building | Switch to http://localhost:8000 |
+| The public URL will not open | Vercel (or Render) is down or still building | Switch to http://localhost:8000 |
 | An outcome differs from the list above | The desk was not reset, so earlier runs changed the PO balances or duplicates | Reset demo data and start again |
+| On Vercel, an invoice just processed shows "There is no run with that ID" | Vercel served the request from a second instance, which has its own temporary database | Reload; if it persists, reset and rerun. Use localhost for the recorded video |
 
 ## Kept ready for questions in the interview
 
 - **S-02:** over the PO by ₹590, inside the 2% and ₹1,000 tolerance: approved with a note.
-- **S-10:** over the PO by 6%: held.
+- **S-10:** over the PO by 6%: held. Then fix it the way an AP team would: **POs, vendors and rules**, **Import
+  spreadsheet**, a sheet raising PO-2026-0109 to ₹2,50,160 (preview, then import). Open the held invoice, **Re-check
+  with current data**: approved. The held run stays as history, marked "re-checked as RUN-x".
+- **New vendor:** **Add vendor** with a GSTIN that fails the checksum (refused), then a valid one (added and
+  audited). Block a vendor and run its invoice: held at stage 5.
 - **S-09:** a scan with GST-inclusive prices: approved.
 - **S-01 a second time:** exact duplicate: rejected, with an "already received" email draft.
 - **S-06, approve it:** the dialog states the ₹29,500 overage and needs an explicit tick.
